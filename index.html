@@ -1,0 +1,57 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>互动课堂</title><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png"><meta name="theme-color" content="#3d5a6c">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#edf1f3,#17191c);--card:light-dark(#fff,#23272c);--ink:light-dark(#23282e,#e6e8ea);--mut:light-dark(#555d66,#a4abb3);--rule:light-dark(#8b949c,#6d7680);--mk:#3d5a6c;--link:light-dark(#2f5b78,#a9cbe0);--no:light-dark(#a5382c,#f0a196)}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;min-height:100dvh;display:grid;place-items:center;background:var(--bg);color:var(--ink);font:16px/1.7 "PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;padding:24px 16px}
+main{width:min(460px,100%);background:var(--card);border-radius:8px;padding:clamp(20px,5vw,34px)}img{width:64px;height:64px;border-radius:14px}h1{font-size:24px;margin:12px 0 4px}p{margin:0 0 14px}label{display:block;font-weight:700;margin-top:14px}
+input{width:100%;min-height:46px;padding:8px 12px;font:inherit;border:1px solid var(--rule);border-radius:5px;background:transparent;color:inherit}button{width:100%;min-height:48px;margin-top:20px;border:0;border-radius:5px;background:var(--mk);color:#fff;font:inherit;font-weight:700;cursor:pointer}button:disabled{opacity:.6}
+:focus-visible{outline:3px solid var(--link);outline-offset:2px}#msg{color:var(--no);margin:12px 0 0;min-height:1.7em}small{display:block;font-size:14px;color:var(--mut)}a{color:var(--link)}ol{padding-left:22px;font-size:15px}summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--link)}
+</style></head><body><main id="gate" hidden><img src="icon-192.png" alt=""><h1>互动课堂</h1><p>填写仓库和访问令牌后，会从你的私有仓库读取内容。</p>
+<form id="f"><label for="repo">私有仓库</label><input id="repo" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="用户名/仓库名" required><label for="tok">访问令牌</label><input id="tok" type="password" autocomplete="off" required><small>只保存在这台设备上，只发送给 GitHub。不要在公用设备上填写。</small><button>打开</button><p id="msg" role="alert"></p></form>
+<details><summary>怎样取得令牌</summary><ol><li>打开 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">GitHub 的令牌页面</a>，填一个名字，选好到期日。</li><li>Repository access 选 Only select repositories，只勾选这个私有仓库。</li><li>Permissions 里把 Contents 设为 Read and write，其他不用改。</li><li>生成后复制，粘贴到上面。令牌只显示一次。</li></ol></details>
+<details><summary>在手机上安装</summary><p>iPhone：先用 Safari 的分享菜单“添加到主屏幕”，再从主屏幕打开并填写令牌。从 Safari 里填的，主屏幕上的应用读不到。</p><p>安卓：在 Chrome 的菜单里选“安装应用”或“添加到主屏幕”。</p></details></main>
+<script>
+(() => {
+  const API = 'https://api.github.com/repos/', K = 'cpa-gh', $ = s => document.querySelector(s);
+  const read = () => { try { return JSON.parse(localStorage.getItem(K)) } catch { return null } };
+  const call = (c, path, o = {}) => { const a = new AbortController(), t = setTimeout(() => a.abort(), o.ms || 20000); return fetch(API + c.repo + path, { method: o.method || 'GET', body: o.body, cache: 'no-store', credentials: 'omit', signal: a.signal, headers: { Authorization: 'Bearer ' + c.token, Accept: o.accept || 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } }).then(async r => { const text = await r.text(); if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), { status: r.status }); return text }).finally(() => clearTimeout(t)) };
+  const b64 = s => { const u = new TextEncoder().encode(s); let r = ''; for (let i = 0; i < u.length; i += 8192) r += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(r) };
+  const un64 = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\s/g, '')), c => c.charCodeAt(0)));
+  const box = () => caches.open('cpa-course'), at = c => new URL('course/' + encodeURIComponent(c.repo), location.href.split('#')[0]).href;
+  const cached = async c => { try { const r = await (await box()).match(at(c)); return r ? await r.text() : null } catch { return null } };
+  const keep = async (c, html) => { try { await (await box()).put(at(c), new Response(html, { headers: { 'Content-Type': 'text/plain;charset=utf-8' } })) } catch { } };
+  const course = async c => { const h = await call(c, '/contents/course.html', { accept: 'application/vnd.github.raw+json', ms: 90000 }); if (!h.includes('id="app"')) throw Object.assign(new Error('bad'), { status: 422 }); return h };
+
+  /* 让课程页面沿用原来的同步代码，只把存放位置换成私有仓库里的 progress.json */
+  let sha;
+  const store = c => ({
+    get: async () => { try { const j = JSON.parse(await call(c, '/contents/progress.json')); sha = j.sha; const d = { json: un64(j.content) }; return { exists: true, data: () => d, metadata: { fromCache: false } } } catch (e) { if (e.status === 401) expired(); if (e.status !== 404) throw e; sha = undefined; return { exists: false, data: () => null, metadata: { fromCache: false } } } },
+    set: async d => { const j = JSON.parse(await call(c, '/contents/progress.json', { method: 'PUT', body: JSON.stringify({ message: '更新学习进度', content: b64(d.json), ...(sha ? { sha } : {}) }) })); sha = j.content.sha }
+  });
+  function expired() { if (document.getElementById('gh-x')) return; const d = document.createElement('div'); d.id = 'gh-x'; d.setAttribute('role', 'status'); d.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:99;background:#3d5a6c;color:#fff;padding:12px 16px;border-radius:6px;display:flex;gap:14px;align-items:center;justify-content:space-between'; d.innerHTML = '<span>令牌已失效，进度暂时只保存在这台设备上。</span><button style="min-height:44px;padding:0 14px;background:#fff;color:#23282e;border:0;border-radius:4px;flex:none;font:inherit;font-weight:700">重新填写</button>'; d.lastChild.onclick = () => leave(false); document.body.append(d) }
+  async function leave(all) { const c = read(); if (all) { localStorage.removeItem(K); try { await caches.delete('cpa-course') } catch { } } else localStorage.setItem(K, JSON.stringify({ repo: c.repo })); location.reload() }
+
+  function open(c, html) {
+    window.claude = { syncDelay: 15000, shell: { repo: c.repo, leave }, use: async n => n === 'db' ? { doc: () => store(c) } : n === 'user' ? { id: async () => 'me' } : null };
+    const add = '<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-180.png"><meta name="theme-color" content="#3d5a6c"><meta name="referrer" content="no-referrer">';
+    document.open(); document.write(html.replace('<head>', () => '<head>' + add)); document.close()
+  }
+  function gate(c, msg) {
+    $('#gate').hidden = false; const user = /^([\w-]+)\.github\.io$/.exec(location.hostname)?.[1]; $('#repo').value = c?.repo || (user ? user + '/cpa-data' : ''); $('#msg').textContent = msg || '';
+    $('#f').onsubmit = async e => {
+      e.preventDefault(); const n = { repo: $('#repo').value.trim().replace(/^https:\/\/github\.com\//, '').replace(/(\.git)?\/?$/, ''), token: $('#tok').value.trim() }, b = $('#f button');
+      if (!/^[\w.-]+\/[\w.-]+$/.test(n.repo)) { $('#msg').textContent = '仓库要写成“用户名/仓库名”。'; return }
+      b.disabled = true; b.textContent = '正在读取……'; $('#msg').textContent = '';
+      try { if (JSON.parse(await call(n, '')).private !== true) throw Object.assign(new Error('public'), { status: 'public' }); const h = await course(n); localStorage.setItem(K, JSON.stringify(n)); await keep(n, h); open(n, h) }
+      catch (x) { b.disabled = false; b.textContent = '打开'; $('#msg').textContent = x.status === 401 ? '令牌不对，或者已经过期。' : x.status === 404 ? '找不到仓库或课程文件。请检查仓库名，以及令牌有没有勾选这个仓库。' : x.status === 403 ? '令牌权限不够，或者请求太频繁。' : x.status === 'public' ? '这个仓库是公开的，请先在 GitHub 上改为私有。' : x.status === 422 ? '仓库里的课程文件不完整，请重新上传。' : '连不上 GitHub，请检查网络后再试。' }
+    }
+  }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+  (async () => {
+    const c = read(); if (!c?.token) return gate(c);
+    const h = await cached(c);
+    if (h) { open(c, h); setTimeout(() => course(c).then(n => n !== h && keep(c, n)).catch(e => { if (e.status === 401) expired() }), 3000); return }
+    try { const n = await course(c); await keep(c, n); open(c, n) } catch (e) { gate(c, e.status === 401 ? '令牌已失效，请重新填写。' : '这台设备上还没有课程内容，需要联网读取一次。') }
+  })()
+})()
+</script></body></html>
